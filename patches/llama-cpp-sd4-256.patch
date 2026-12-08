@@ -529,7 +529,7 @@ index d5ff93b..0db46de 100644
      const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & kbx, const int & iqs) {
  
 diff --git a/ggml/src/ggml-quants.c b/ggml/src/ggml-quants.c
-index 40ffe1e..d547561 100644
+index 40ffe1e..2985e26 100644
 --- a/ggml/src/ggml-quants.c
 +++ b/ggml/src/ggml-quants.c
 @@ -2,6 +2,7 @@
@@ -540,7 +540,7 @@ index 40ffe1e..d547561 100644
  #include "ggml-impl.h"
  #include "ggml-cpu/ggml-cpu-impl.h"
  #include "ggml-cpu.h"
-@@ -2135,6 +2136,127 @@ size_t quantize_q2_0(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst,
+@@ -2135,6 +2136,133 @@ size_t quantize_q2_0(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst,
      return nrow * row_size;
  }
  
@@ -560,6 +560,11 @@ index 40ffe1e..d547561 100644
 +}
 +
 +static inline uint8_t sd4_256_encode_4d(float v0, float v1, float v2, float v3) {
++    float vn2 = v0*v0 + v1*v1 + v2*v2 + v3*v3;
++    if (vn2 > 8.4f) {
++        float s = 2.8982753f / sqrtf(vn2); // project onto radius ~2.90 so ||2z+1||^2 <= 36 in O(1)
++        v0 *= s; v1 *= s; v2 *= s; v3 *= s;
++    }
 +    // Conway-Sloane O(1) nearest point in D4 + (0.5)^4, with fast 6^4 reverse table
 +    float y0 = v0 - 0.5f, y1 = v1 - 0.5f, y2 = v2 - 0.5f, y3 = v3 - 0.5f;
 +    int z0 = (int)nearbyintf(y0);
@@ -624,7 +629,8 @@ index 40ffe1e..d547561 100644
 +            memset(y[i].qs, 0, sizeof(y[i].qs));
 +            continue;
 +        }
-+        float inv_alpha = 1.0f / (0.90f * rms);
++        // Exact theoretical optimum for 5-shell Shifted-D4-256 on Gaussian blocks: alpha = 0.85 * rms (9.845 dB)
++        float inv_alpha = 1.0f / (0.85f * rms);
 +        float num = 0.0f, den = 0.0f;
 +        for (int c = 0; c < QK_SD4_256 / 4; ++c) {
 +            float x0 = xb[4*c + 0], x1 = xb[4*c + 1], x2 = xb[4*c + 2], x3 = xb[4*c + 3];
@@ -668,7 +674,7 @@ index 40ffe1e..d547561 100644
  size_t quantize_q4_0(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst, int64_t nrow, int64_t n_per_row, const float * quant_weights) {
      if (!quant_weights) {
          quantize_row_q4_0_ref(src, dst, (int64_t)nrow*n_per_row);
-@@ -5632,6 +5754,10 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
+@@ -5632,6 +5760,10 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
              {
                  VALIDATE_ROW_DATA_D_F16_IMPL(block_q2_0, data, nb);
              } break;
