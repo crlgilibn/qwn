@@ -1036,6 +1036,28 @@ index 2c93e16..43c6bd1 100644
  
          case LLAMA_FTYPE_MOSTLY_MXFP4_MOE: return GGML_TYPE_MXFP4;
  
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index 215b78a..d0d6075 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -59,7 +59,7 @@ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
+     qwen4exp_require_nonzero(ml, LLM_KV_ATTENTION_INDEXER_HEAD_COUNT, hparams.indexer_n_head);
+     qwen4exp_require_nonzero(ml, LLM_KV_ATTENTION_INDEXER_KEY_LENGTH, hparams.indexer_head_size);
+     qwen4exp_require_nonzero(ml, LLM_KV_ATTENTION_INDEXER_TOP_K,      hparams.indexer_top_k);
+-    ml.get_key_or_arr(LLM_KV_ATTENTION_COMPRESS_RATIOS, hparams.dsv4_compress_ratios, hparams.n_layer_all, false);
++    ml.get_arr(LLM_KV_ATTENTION_COMPRESS_RATIOS, hparams.dsv4_compress_ratios, false);
+ 
+     // QSA pools the indexer keys of blocks of compress_ratio cells, one block size for the whole model
+     hparams.indexer_kpool = 0;
+@@ -149,7 +149,7 @@ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
+     }
+ 
+     // linear attention everywhere except every full_attention_interval-th layer
+-    if (!ml.get_key_or_arr(LLM_KV_ATTENTION_RECURRENT_LAYERS, hparams.is_recr_impl, hparams.n_layer_all, false)) {
++    if (!ml.get_arr(LLM_KV_ATTENTION_RECURRENT_LAYERS, hparams.is_recr_impl, false)) {
+         uint32_t full_attn_interval = 4;
+         ml.get_key(LLM_KV_FULL_ATTENTION_INTERVAL, full_attn_interval, false);
+         qwen4exp_require_nonzero(ml, LLM_KV_FULL_ATTENTION_INTERVAL, full_attn_interval);
 diff --git a/tools/quantize/quantize.cpp b/tools/quantize/quantize.cpp
 index ef9740c..eb81f16 100644
 --- a/tools/quantize/quantize.cpp

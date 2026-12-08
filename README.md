@@ -42,8 +42,8 @@ $$
 | Qwen3.5-9B (8.95B) | `Q8_0` | 8.86 GiB | 4572 | 50.74 | Reference |
 | Qwen3.5-9B (8.95B) | `Q4_0` | 4.94 GiB | 4545 | 84.29 | Baseline |
 | Qwen3.5-9B (8.95B) | `SD4_256 + FWHT-128` | 3.03 GiB | 3057 | 121.96 | 1.45x vs `Q4_0` |
-| Qwen3.5-9B (8.95B) | `SD4_256-mix` | 3.59 GiB | 3434 | 107.97 | `ffn_down`/`attn_v`/`ssm_out` in `Q4_K` |
-| **Qwen4-35B-A3B (56B total)** | **`SD4_256-mix`** | **9.9 GiB** | **195.7** | **69.6-96.1** | Full GPU in 12 GB VRAM + SSD `--ple` |
+| **Qwen4-35B-A3B (56B total)** | **`SD4_256-mix` (v1)** | **9.9 GiB** | **195.7** | **60.6-96.1** | Full GPU in 12 GB VRAM + SSD `--ple` (`scripts/q4`) |
+| **Qwen4-35B-A3B abliterated** | **`SD4_256-v2`** | **10.8 GiB** | **45.0** | **77.7** | `--prune-layers 40` + `blk.0..3`/`36..39` in `Q4_K` (`scripts/q4a`) |
 
 ---
 
@@ -80,7 +80,7 @@ Running on a 12 GB GPU with the SSD n-gram table (`--ple`):
   -ot per_layer_token_embd=CPU -c 32768 -ngl 99 \
   --cache-type-k q8_0 --cache-type-v q8_0 -fa on --jinja \
   --temp 0.7 --top-p 0.80 --top-k 20 --min-p 0.01 \
-  --presence-penalty 1.5 --repeat-penalty 1.05 --n-predict 8192
+  --presence-penalty 1.5 --repeat-penalty 1.0 --repeat-last-n 256 --n-predict 8192
 ```
 
 ---
@@ -92,4 +92,5 @@ Running on a 12 GB GPU with the SSD n-gram table (`--ple`):
 - `bench/bench_d4_avx2.c` — standalone x86 AVX2 benchmark
 - `bench/hurwitz_proto.py` — bit-exact Python prototype & SQNR verification
 - `bench/bench_gguf_d4.py` — direct `mmap` GGUF `Q8_0` layer benchmark
-- `scripts/q4` — ready-to-use `llama-server` launch script for `Qwen4-35B-A3B-SD4_256-mix`
+- `scripts/q4` — `llama-server` launch script for `Qwen4-35B-A3B-SD4_256-mix` (`-c 32768`)
+- `scripts/q4a` — `llama-server` launch script for `Qwen4-35B-A3B-abliterated-SD4_256-v2` (`-c 16384`)
