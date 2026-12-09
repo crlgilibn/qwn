@@ -529,7 +529,7 @@ index d5ff93b..0db46de 100644
      const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & kbx, const int & iqs) {
  
 diff --git a/ggml/src/ggml-quants.c b/ggml/src/ggml-quants.c
-index 40ffe1e..2985e26 100644
+index 40ffe1e..bbf66a7 100644
 --- a/ggml/src/ggml-quants.c
 +++ b/ggml/src/ggml-quants.c
 @@ -2,6 +2,7 @@
@@ -540,7 +540,7 @@ index 40ffe1e..2985e26 100644
  #include "ggml-impl.h"
  #include "ggml-cpu/ggml-cpu-impl.h"
  #include "ggml-cpu.h"
-@@ -2135,6 +2136,133 @@ size_t quantize_q2_0(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst,
+@@ -2135,6 +2136,273 @@ size_t quantize_q2_0(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst,
      return nrow * row_size;
  }
  
@@ -665,16 +665,156 @@ index 40ffe1e..2985e26 100644
 +    }
 +}
 +
++static void quantize_row_sd4_256_imatrix(const float * GGML_RESTRICT x, block_sd4_256 * GGML_RESTRICT y, int64_t k, const float * GGML_RESTRICT qw) {
++    assert(k % QK_SD4_256 == 0);
++    const int64_t nb = k / QK_SD4_256;
++    float xb[QK_SD4_256];
++    float hu[QK_SD4_256];
++    float best_hu[QK_SD4_256];
++    float best_u[QK_SD4_256];
++    float corr[QK_SD4_256];
++    uint8_t cur_qs[QK_SD4_256 / 4];
++    static const float alpha_grid[5] = { 0.72f, 0.80f, 0.85f, 0.92f, 1.00f };
++
++    for (int64_t i = 0; i < nb; ++i) {
++        const float * x0_ptr = x + i * QK_SD4_256;
++        const float * w0_ptr = qw + i * QK_SD4_256;
++        memcpy(xb, x0_ptr, QK_SD4_256 * sizeof(float));
++        sd4_fwht_128_f32(xb);
++        float sum2 = 0.0f;
++        for (int j = 0; j < QK_SD4_256; ++j) {
++            sum2 += xb[j] * xb[j];
++        }
++        float rms = sqrtf(sum2 / (float)QK_SD4_256);
++        if (rms < 1e-12f) {
++            y[i].d = GGML_FP32_TO_FP16(0.0f);
++            memset(y[i].qs, 0, sizeof(y[i].qs));
++            continue;
++        }
++
++        float best_err = FLT_MAX;
++        float best_d   = 0.0f;
++        for (int g = 0; g < 5; ++g) {
++            float inv_alpha = 1.0f / (alpha_grid[g] * rms);
++            for (int c = 0; c < QK_SD4_256 / 4; ++c) {
++                uint8_t code = sd4_256_encode_4d(
++                    xb[4*c + 0] * inv_alpha, xb[4*c + 1] * inv_alpha,
++                    xb[4*c + 2] * inv_alpha, xb[4*c + 3] * inv_alpha);
++                cur_qs[c] = code;
++                const int8_t * u = ggml_sd4_256_cb2x[code];
++                hu[4*c + 0] = (float)u[0];
++                hu[4*c + 1] = (float)u[1];
++                hu[4*c + 2] = (float)u[2];
++                hu[4*c + 3] = (float)u[3];
++            }
++            // Transform quantized vector back to original basis for exact diagonal imatrix weighting
++            sd4_fwht_128_f32(hu);
++            float num = 0.0f, den = 0.0f;
++            for (int j = 0; j < QK_SD4_256; ++j) {
++                float w = w0_ptr[j] > 0.0f ? w0_ptr[j] : 1e-6f;
++                num += w * x0_ptr[j] * hu[j];
++                den += w * hu[j] * hu[j];
++            }
++            float d_opt = (den > 0.0f) ? (num / den) : 0.0f;
++            float err = 0.0f;
++            for (int j = 0; j < QK_SD4_256; ++j) {
++                float w = w0_ptr[j] > 0.0f ? w0_ptr[j] : 1e-6f;
++                float diff = x0_ptr[j] - d_opt * hu[j];
++                err += w * diff * diff;
++            }
++            if (err < best_err) {
++                best_err = err;
++                best_d   = d_opt;
++                memcpy(y[i].qs, cur_qs, sizeof(cur_qs));
++                memcpy(best_hu, hu, sizeof(hu));
++                for (int c = 0; c < QK_SD4_256 / 4; ++c) {
++                    const int8_t * u = ggml_sd4_256_cb2x[cur_qs[c]];
++                    best_u[4*c + 0] = (float)u[0];
++                    best_u[4*c + 1] = (float)u[1];
++                    best_u[4*c + 2] = (float)u[2];
++                    best_u[4*c + 3] = (float)u[3];
++                }
++            }
++        }
++        // 2-step over-relaxed steepest-descent PGD in FWHT space on exact imatrix objective
++        for (int it = 0; it < 2 && fabsf(best_d) > 1e-12f; ++it) {
++            float g_num = 0.0f, g_den = 0.0f;
++            for (int j = 0; j < QK_SD4_256; ++j) {
++                float w = w0_ptr[j] > 0.0f ? w0_ptr[j] : 1e-6f;
++                float gx = w * (x0_ptr[j] - best_d * best_hu[j]);
++                corr[j] = gx;
++                g_num += gx * gx;
++                g_den += w * gx * gx;
++            }
++            if (g_den <= 1e-20f) break;
++            float step = 8.0f * (g_num / g_den);
++            sd4_fwht_128_f32(corr);
++            float inv_2d = 0.5f / best_d;
++            for (int c = 0; c < QK_SD4_256 / 4; ++c) {
++                uint8_t code = sd4_256_encode_4d(
++                    (best_d * best_u[4*c + 0] + step * corr[4*c + 0]) * inv_2d,
++                    (best_d * best_u[4*c + 1] + step * corr[4*c + 1]) * inv_2d,
++                    (best_d * best_u[4*c + 2] + step * corr[4*c + 2]) * inv_2d,
++                    (best_d * best_u[4*c + 3] + step * corr[4*c + 3]) * inv_2d);
++                cur_qs[c] = code;
++                const int8_t * u = ggml_sd4_256_cb2x[code];
++                hu[4*c + 0] = (float)u[0];
++                hu[4*c + 1] = (float)u[1];
++                hu[4*c + 2] = (float)u[2];
++                hu[4*c + 3] = (float)u[3];
++            }
++            sd4_fwht_128_f32(hu);
++            float num = 0.0f, den = 0.0f;
++            for (int j = 0; j < QK_SD4_256; ++j) {
++                float w = w0_ptr[j] > 0.0f ? w0_ptr[j] : 1e-6f;
++                num += w * x0_ptr[j] * hu[j];
++                den += w * hu[j] * hu[j];
++            }
++            float d_new = (den > 0.0f) ? (num / den) : 0.0f;
++            float err = 0.0f;
++            for (int j = 0; j < QK_SD4_256; ++j) {
++                float w = w0_ptr[j] > 0.0f ? w0_ptr[j] : 1e-6f;
++                float diff = x0_ptr[j] - d_new * hu[j];
++                err += w * diff * diff;
++            }
++            if (err < best_err) {
++                best_err = err;
++                best_d   = d_new;
++                memcpy(y[i].qs, cur_qs, sizeof(cur_qs));
++                memcpy(best_hu, hu, sizeof(hu));
++                for (int c = 0; c < QK_SD4_256 / 4; ++c) {
++                    const int8_t * u = ggml_sd4_256_cb2x[cur_qs[c]];
++                    best_u[4*c + 0] = (float)u[0];
++                    best_u[4*c + 1] = (float)u[1];
++                    best_u[4*c + 2] = (float)u[2];
++                    best_u[4*c + 3] = (float)u[3];
++                }
++            } else {
++                break;
++            }
++        }
++        y[i].d = GGML_FP32_TO_FP16(best_d);
++    }
++}
++
 +size_t quantize_sd4_256(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst, int64_t nrow, int64_t n_per_row, const float * quant_weights) {
-+    UNUSED(quant_weights);
-+    quantize_row_sd4_256_ref(src, (block_sd4_256 *)dst, nrow * n_per_row);
-+    return nrow * ggml_row_size(GGML_TYPE_SD4_256, n_per_row);
++    if (!quant_weights) {
++        quantize_row_sd4_256_ref(src, (block_sd4_256 *)dst, nrow * n_per_row);
++        return nrow * ggml_row_size(GGML_TYPE_SD4_256, n_per_row);
++    }
++    size_t row_size = ggml_row_size(GGML_TYPE_SD4_256, n_per_row);
++    char * qrow = (char *)dst;
++    for (int64_t row = 0; row < nrow; ++row) {
++        quantize_row_sd4_256_imatrix(src + row * n_per_row, (block_sd4_256 *)qrow, n_per_row, quant_weights);
++        qrow += row_size;
++    }
++    return nrow * row_size;
 +}
 +
  size_t quantize_q4_0(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst, int64_t nrow, int64_t n_per_row, const float * quant_weights) {
      if (!quant_weights) {
          quantize_row_q4_0_ref(src, dst, (int64_t)nrow*n_per_row);
-@@ -5632,6 +5760,10 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
+@@ -5632,6 +5900,10 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
              {
                  VALIDATE_ROW_DATA_D_F16_IMPL(block_q2_0, data, nb);
              } break;

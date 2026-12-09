@@ -1,13 +1,14 @@
 #!/bin/bash
 exec /home/ibz/dev/git/llama.cpp/build/bin/llama-server \
   --host 0.0.0.0 --port 8080 \
-  -m /home/ibz/dev/bin/Qwen4-35B-A3B/Qwen4-35B-A3B-abliterated-SD4_256-v2.gguf \
+  -m /home/ibz/dev/bin/Qwen4-35B-A3B/Qwen4-35B-A3B-abliterated-SD4_256-imatrix.gguf \
   --ple /home/ibz/dev/bin/Qwen4-35B-A3B/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file \
   -ot per_layer_token_embd=CPU \
-  -c 16384 -ngl 99 \
+  -c 65536 -ngl 99 \
   -b 2048 -ub 2048 \
   --cache-type-k q8_0 --cache-type-v q8_0 \
   --cache-ram 0 --parallel 1 --jinja \
-  --temp 0.7 --top-p 0.80 --top-k 20 --min-p 0.01 \
-  --presence-penalty 1.5 --repeat-penalty 1.0 --repeat-last-n 256 \
-  --n-predict 8192 -fa on "$@"
+  --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.01 \
+  --presence-penalty 0.2 --repeat-penalty 1.0 \
+  --dry-multiplier 0.5 --dry-base 1.75 --dry-allowed-length 12 --dry-penalty-last-n 4096 \
+  --reasoning-budget 4096 --n-predict -1 -fa on "$@"
