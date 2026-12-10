@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "lrb": {
+      "command": "python3",
+      "args": ["scripts/lrb_rag.py", "--mcp"],
+      "env": {
+        "LRB_TXT": "lrb.txt"
+      },
+      "timeout_ms": 15000
+    }
+  }
+}

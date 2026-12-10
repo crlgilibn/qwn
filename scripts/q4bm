@@ -1,0 +1,3 @@
+#!/bin/bash
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec "$SCRIPT_DIR/q4b" --host 127.0.0.1 --mcp-servers-config "$SCRIPT_DIR/lrb-mcp.json" "$@"
