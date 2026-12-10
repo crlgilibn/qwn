@@ -1,0 +1,18 @@
+#!/bin/bash
+exec /home/ibz/dev/git/llama.cpp/build/bin/llama-server \
+  --host 0.0.0.0 --port 8080 \
+  -m /home/ibz/dev/bin/Qwen4-35B-A3B/Qwen4-35B-A3B-SD4_256-RCO.gguf \
+  --ple /home/ibz/dev/bin/Qwen4-35B-A3B/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file \
+  -ot per_layer_token_embd=CPU \
+  -c 88800 -ngl 99 \
+  -b 512 -ub 512 \
+  --cache-type-k q4_0 --cache-type-v q4_0 \
+  --cache-ram 0 --parallel 1 --jinja \
+  --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.01 \
+  --presence-penalty 0.2 --repeat-penalty 1.0 \
+  --reasoning-budget -1 --n-predict -1 -fa on "$@"
+
+# 60 tk/s 93 / 200 W
+
+# q4b --lora /home/ibz/dev/bin/Qwen4-35B-A3B/Qwen4-35B-A3B-Uncensored-LoRA-F16.gguf
+# 22 tk/s 50 W
