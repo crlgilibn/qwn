@@ -44,7 +44,7 @@ $$
 | Qwen3.5-9B (8.95B) | `SD4_256 + FWHT-128` | 3.03 GiB | 3057 | 121.96 | 1.45x vs `Q4_0` |
 | **Qwen4-35B-A3B (56B total)** | **`SD4_256-mix` (v1)** | **9.9 GiB** | **195.7** | **60.6-96.1** | Full GPU in 12 GB VRAM + SSD `--ple` (`scripts/q4`, WikiText-2 PPL `9.15`) |
 | **Qwen4-35B-A3B abliterated** | **`SD4_256-imatrix`** | **10.8 GiB** | **133.4** | **62-78** | 632-entry `imatrix` + 2-step FWHT-PGD, `blk.0..3`/`36..39` `Q4_K` (`scripts/q4a`, **WikiText-2 PPL `8.38`**) |
-| **Qwen4-35B-A3B (Stock)** | **`SD4_256-RCO`** | **10.55 GiB** | **90.6** | **60-71** | ISTA-DASLab RCO (18 `ffn_down` `IQ3_S`, `shexp`/`hc_*`/`attn_k,v` `Q8_0`, rest `SD4_256` + `imatrix`), `-c 88800` `q4_0` KV (`scripts/q4b`, **WikiText-2 PPL `8.38`**) |
+| **Qwen4-35B-A3B (Stock)** | **`SD4_256-RCO`** | **10.55 GiB** | **90.6** | **60-71** | ISTA-DASLab RCO (18 `ffn_down` `IQ3_S`, `shexp`/`hc_*`/`attn_k,v` `Q8_0`, rest `SD4_256` + `imatrix`), `-c 106496 -b 128 -ub 64` `q4_0` KV (`scripts/q4b`, **WikiText-2 PPL `8.38`**) |
 
 ---
 
@@ -95,6 +95,6 @@ Running on a 12 GB GPU with the SSD n-gram table (`--ple`):
 - `bench/bench_gguf_d4.py` — direct `mmap` GGUF `Q8_0` layer benchmark
 - `scripts/q4` — `llama-server` launch script for `Qwen4-35B-A3B-SD4_256-mix` (`-c 65536`)
 - `scripts/q4a` — `llama-server` launch script for `Qwen4-35B-A3B-abliterated-SD4_256-imatrix` (`-c 32768`)
-- `scripts/q4b` — `llama-server` launch script for Stock `Qwen4-35B-A3B-SD4_256-RCO` (`-c 88800`, `q4_0` KV)
+- `scripts/q4b` — `llama-server` launch script for Stock `Qwen4-35B-A3B-SD4_256-RCO` (`-c 106496 -b 128 -ub 64`, `q4_0` KV)
 - `scripts/q4bm` — `q4b` bound to `127.0.0.1` with native stdio MCP tools (`scripts/lrb-mcp.json`)
 - `scripts/lrb_rag.py` — SQLite-FTS5 BM25 RAG + `bwrap` Python/JS sandbox (CLI & `--mcp` stdio server for Llama Chat Web UI)
